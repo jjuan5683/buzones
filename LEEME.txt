@@ -1,0 +1,27 @@
+CONTROL DE BUZONES v0.5 - Publicar en GitHub Pages
+
+1. Crea un repositorio en GitHub (ej. "buzones").
+2. Sube TODOS estos archivos a la raíz del repositorio:
+   index.html, sw.js, manifest.webmanifest, icon-192.png, icon-512.png, apple-touch-icon.png
+3. Settings > Pages > Source: "Deploy from a branch" > rama main, carpeta / (root) > Save.
+4. Espera 1-2 minutos y abre: https://TU-USUARIO.github.io/buzones/
+5. Instalar:
+   - Android (Chrome): menú ⋮ > Instalar app (o el botón "Instalar ahora" en la pestaña Datos).
+   - iPhone (Safari): Compartir > Agregar a pantalla de inicio.
+
+ACTUALIZAR A UNA VERSIÓN NUEVA
+- Reemplaza index.html (y sw.js si cambia). La app avisa "Hay una versión nueva".
+- Los datos de cada cartero se quedan en su teléfono; actualizar no los borra.
+
+IMPORTANTE
+- Los datos NO se suben a GitHub ni a ningún servidor. Cada teléfono guarda los suyos.
+- Hagan un respaldo (.json) semanal desde Datos.
+
+NOVEDADES v0.5
+- Estado por buzón: Entregado / Se queda en el correo.
+- Nombre y teléfono por buzón (formato xxx-xxx-xxxx).
+- Importar Excel por títulos (columnas en cualquier orden). El buzón se identifica por Ruta + Número.
+- "Solo actualizar nombre y teléfono": nunca crea ni borra buzones.
+- Aviso de número repetido al marcarlo (mismo número en otro sector/urb./calle).
+- Reporte de revisión: pantalla, hoja "Revisión" en Excel y sección en el PDF.
+- Privacidad: nombre y teléfono NO salen en Excel/PDF salvo que lo actives en Datos > Ajustes.
