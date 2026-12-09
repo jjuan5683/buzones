@@ -1,11 +1,12 @@
 <!doctype html>
 <!-- APP_SPEC
-app: Control de Buzones · versión: 0.6 · schemaVersion: 2
+app: Control de Buzones · versión: 0.7 · schemaVersion: 2
 storage: localStorage "buzones_v1" + IndexedDB "buzones_db"/k/state (misma copia JSON; gana el ts más reciente)
-estado S: {v, ts, mb:[{id,n,r,s,t,loc,nm,tel}] (nm y tel admiten varios separados por " / "; máx. 4 teléfonos), sec:[{id,n,loc}], days:{"AAAA-MM-DD":{c:{id:{p,s,e}},log:[],closed}}, walk, set, lastImp}
+estado S: {v, ts, mb:[{id,n,r,s,t,loc,nm,tel}] (nm y tel admiten varios separados por " / "; máx. 4 teléfonos), sec:[{id,n,loc}], days:{"AAAA-MM-DD":{c:{id:{p,s,e}},log:[],closed,pk:{rastreo:{m,a,k,t,f,w,cd}},mfu}} · mb[].add={src,ts,file} = buzón agregado automáticamente, walk, set, lastImp}
   e: '' pendiente | 'E' entregado | 'C' se queda en el correo · tel: "xxx-xxx-xxxx" o ''
 clave única del buzón: norm(ruta)|norm(número) — norm ignora mayúsculas, acentos, puntos, comas y espacios
 changelog:
+ 0.7 importar manifiesto de paquetes (Label ID + Customer Address): 1 paquete por rastreo al buzón HC exacto, solo rastreos nuevos, pendientes «HC 3» sin buzón para asignar, Paquete⇄SPR por rastreo, buzones nuevos se agregan y se reportan (también desde contactos), hoja Rastreos
  0.6 importar contactos en Excel aparte (Agregar / Reemplazar / Omitir por buzón, deshacer), varios nombres y teléfonos por buzón, aviso al llegar a una sección por GPS (geocerca), mensaje al cliente editable
  0.5 estado entregado/correo, nombre y teléfono por buzón, importación por títulos con cruce exacto ruta+número, aviso de número repetido, reporte de revisión (pantalla, Excel, PDF), ajuste de privacidad en exportes
  0.4 rango por número real (verificación de faltantes), lista de selección plegable
@@ -173,6 +174,14 @@ details.rv>*:not(summary){width:calc(100% - 1.2rem)}
 .telrow{margin-bottom:.2rem}.telrow input{flex:1}
 .contact a{display:inline-block;padding:.35rem 0;margin-right:.6rem}
 
+/* v0.7: rastreos */
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.95rem;letter-spacing:.02em;word-break:break-all}
+details.pk{border:2px solid var(--line);border-radius:.8rem;margin:.6rem 0;padding:0 .6rem}
+details.pk>summary{min-height:3rem;font-weight:700;cursor:pointer;justify-content:flex-start}
+.pkrow{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.35rem 0;border-top:1px solid var(--line)}
+.pkrow .btn{margin:0;min-height:2.9rem;font-size:.95rem;flex:0 0 auto}
+.pkrow .btn.spr{border-color:var(--spr);color:var(--spr);background:var(--sprBg)}
+
 </style>
 </head>
 <body>
@@ -197,6 +206,7 @@ details.rv>*:not(summary){width:calc(100% - 1.2rem)}
 <div id="live" class="sr" aria-live="polite"></div>
 <div id="print" aria-hidden="true"></div>
 <input type="file" id="fimp" accept=".xlsx,.xls,.csv" hidden>
+<input type="file" id="fmf" accept=".xlsx,.xls,.csv" hidden>
 <input type="file" id="fct" accept=".xlsx,.xls,.csv" hidden>
 <input type="file" id="frst" accept=".json,application/json" hidden>
 <script>
@@ -263,7 +273,7 @@ function idbSet(j){idb().then(db=>{db.transaction('k','readwrite').objectStore('
 function idbGet(){return idb().then(db=>new Promise(res=>{const g=db.transaction('k').objectStore('k').get('state');g.onsuccess=()=>res(g.result||null);g.onerror=()=>res(null);})).catch(()=>null);}
 let saveWarned=false;
 function save(){S.ts=Date.now();const j=JSON.stringify(S);try{localStorage.setItem(LS,j);}catch(e){if(!saveWarned){saveWarned=true;toast('⚠ No pude guardar en el navegador. Exporta un respaldo.',1);}}idbSet(j);}
-function parseState(j){try{const o=JSON.parse(j);if(!o||!Array.isArray(o.mb)||typeof o.days!=='object')return null;const b=blank();b.ts=o.ts||0;b.mb=o.mb.map(m=>({id:String(m.id||uid()),n:String(m.n==null?'':m.n),r:String(m.r||''),s:String(m.s||''),t:String(m.t||''),loc:validLoc(m.loc),nm:String(m.nm||''),tel:joinTels(parseTels(m.tel).ok)}));b.walk=o.walk&&o.walk.sec!=null?{sec:String(o.walk.sec),i:+o.walk.i||0}:null;b.sec=(o.sec||[]).map(s=>({id:String(s.id),n:String(s.n),loc:validLoc(s.loc)}));b.days=o.days||{};b.set=Object.assign(b.set,o.set||{});b.lastImp=o.lastImp&&typeof o.lastImp==='object'?o.lastImp:null;b.ctUndo=o.ctUndo&&Array.isArray(o.ctUndo.items)?o.ctUndo:null;return b;}catch(e){return null;}}
+function parseState(j){try{const o=JSON.parse(j);if(!o||!Array.isArray(o.mb)||typeof o.days!=='object')return null;const b=blank();b.ts=o.ts||0;b.mb=o.mb.map(m=>({id:String(m.id||uid()),n:String(m.n==null?'':m.n),r:String(m.r||''),s:String(m.s||''),t:String(m.t||''),loc:validLoc(m.loc),nm:String(m.nm||''),tel:joinTels(parseTels(m.tel).ok),add:m.add&&typeof m.add==='object'?{src:String(m.add.src||''),ts:+m.add.ts||0,file:String(m.add.file||'')}:null}));b.walk=o.walk&&o.walk.sec!=null?{sec:String(o.walk.sec),i:+o.walk.i||0}:null;b.sec=(o.sec||[]).map(s=>({id:String(s.id),n:String(s.n),loc:validLoc(s.loc)}));b.days=o.days||{};b.set=Object.assign(b.set,o.set||{});b.lastImp=o.lastImp&&typeof o.lastImp==='object'?o.lastImp:null;b.ctUndo=o.ctUndo&&Array.isArray(o.ctUndo.items)?o.ctUndo:null;return b;}catch(e){return null;}}
 
 /* ---- avisos ---- */
 let AC=null;
@@ -284,7 +294,7 @@ function estOf(id,d){return cnt(id,d).e||'';}
 function twinNote(m){const t=twins(m);if(!t.length)return '';return '<div class="twin" role="alert">⚠ OJO: el número <b>'+esc(m.n)+'</b> también existe en: <b>'+t.map(x=>esc(x.r||'sin ruta')).join('</b>, <b>')+'</b>.<br>Este es el de <b>'+esc(m.r||'sin ruta')+'</b>.</div>';}
 function telLinks(m){return telList(m).map(t=>'<a href="tel:'+t.replace(/-/g,'')+'">📞 '+t+'</a>').join(' ');}
 function contactLine(m){return (m.nm||m.tel)?'<div class="contact">👤 '+(m.nm?esc(m.nm):'<span class="mute">Sin nombre</span>')+(m.tel?'<br>'+telLinks(m):'')+'</div>':'';}
-function stateHtml(m){const c=cnt(m.id),e=c.e||'';return '<div class="estado" role="group" aria-label="Estado del paquete"><button class="btn'+(e==='E'?' ok':'')+'" data-act="est" data-v="E" aria-pressed="'+(e==='E')+'">✅ Entregado</button><button class="btn'+(e==='C'?' warnb':'')+'" data-act="est" data-v="C" aria-pressed="'+(e==='C')+'">🏤 Se queda en el correo</button></div>'+(e==='C'?'<button class="btn pri" data-act="msg" data-id="'+m.id+'">💬 Mensaje al cliente</button>':'')+contactLine(m)+'<button class="btn" data-act="contact" data-id="'+m.id+'">👤 '+(m.nm||m.tel?'Editar nombre y teléfono':'Agregar nombre y teléfono')+'</button>';}
+function stateHtml(m){const c=cnt(m.id),e=c.e||'';return '<div class="estado" role="group" aria-label="Estado del paquete"><button class="btn'+(e==='E'?' ok':'')+'" data-act="est" data-v="E" aria-pressed="'+(e==='E')+'">✅ Entregado</button><button class="btn'+(e==='C'?' warnb':'')+'" data-act="est" data-v="C" aria-pressed="'+(e==='C')+'">🏤 Se queda en el correo</button></div>'+pkHtml(m)+(e==='C'?'<button class="btn pri" data-act="msg" data-id="'+m.id+'">💬 Mensaje al cliente</button>':'')+contactLine(m)+'<button class="btn" data-act="contact" data-id="'+m.id+'">👤 '+(m.nm||m.tel?'Editar nombre y teléfono':'Agregar nombre y teléfono')+'</button>';}
 function totals(d,fn){let p=0,s=0,n=0;const x=S.days[d];if(x)for(const id in x.c){const m=MB[id];if(!m||(fn&&!fn(m)))continue;const c=x.c[id];p+=c.p;s+=c.s;if(c.p||c.s)n++;}return {p,s,n};}
 function purgeCounts(id){for(const d in S.days){const x=S.days[d];delete x.c[id];x.log=x.log.filter(l=>l.m!==id);}}
 function routes(){const seen=[],set={};S.mb.forEach(m=>{const k=norm(m.r);if(m.r&&!set[k]){set[k]=1;seen.push(m.r);}});return seen;}
@@ -310,7 +320,7 @@ function locLine(l){return '<b>'+fmtLoc(l)+'</b><div class="mute">Precisión ±'
 function matches(){const k=norm(q);if(!k)return [];let a=S.mb;if(rf)a=a.filter(m=>norm(m.r)===rf);const ex=[],st=[],inc=[];for(const m of a){const n=norm(m.n);if(n===k)ex.push(m);else if(n.startsWith(k))st.push(m);else if(n.includes(k)||norm(m.r).includes(k))inc.push(m);}return ex.concat(st,inc).slice(0,8);}
 function viewHoy(){const rs=routes(),dp=dups();
 return '<h2 class="sr">Entrega de hoy</h2>'+
-(dp.length?'<div class="alert">⚠ Hay '+dp.length+' número(s) de buzón repetido(s). Revisa en la pestaña Buzones.</div>':'')+closedNote()+unsecAlert()+
+(dp.length?'<div class="alert">⚠ Hay '+dp.length+' número(s) de buzón repetido(s). Revisa en la pestaña Buzones.</div>':'')+closedNote()+pkAlert()+unsecAlert()+
 '<div class="card"><label for="q" class="lbl">Número de buzón o dirección</label><div class="row"><input id="q" type="text" inputmode="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Escribe, dicta o elige…" value="'+esc(q)+'"><button class="btn sq" data-act="mic" aria-label="Dictar número de buzón">🎤</button></div>'+
 (rs.length>1?'<label for="rf" class="lbl" style="margin-top:.6rem">Ruta</label><select id="rf"><option value="">Todas las rutas</option>'+rs.map(r=>'<option value="'+esc(norm(r))+'"'+(rf===norm(r)?' selected':'')+'>'+esc(r)+'</option>').join('')+'</select>':'')+
 '<div class="two" style="margin-top:.5rem"><button class="btn" data-act="walkpick">▶ Modo ruta</button><button class="btn" data-act="nearmb">📍 Buzón cercano</button></div><div id="sug" aria-live="polite"></div></div><div id="cardsel"></div><div id="tot" class="card"></div><div id="logbox"></div>';}
@@ -428,11 +438,11 @@ dayKeys().map(d=>{const t=totals(d);return '<div class="row" style="margin:.3rem
 
 /* ===== DATOS ===== */
 function viewDatos(){const st=S.set;return '<h2>Datos y ajustes</h2>'+
-'<button class="btn pri" data-act="tab" data-t="rev">📋 Reporte de revisión</button>'+
+'<button class="btn pri" data-act="tab" data-t="rev">📋 Reporte de revisión</button>'+mfCard()+
 '<div class="card"><h3 style="margin-top:0">📥 Importar buzones</h3><div class="note"><b>Antes de importar, tu Excel debe tener este formato</b> (primera hoja, fila 1 = títulos):<div class="tw"><table><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th><th>H</th></tr><tr><td>1</td><td>Buzón</td><td>Ruta</td><td>Sección</td><td>Nota</td><td>Latitud</td><td>Longitud</td><td>Nombre</td><td>Teléfono</td></tr><tr><td>2</td><td>15</td><td>HC1, Sector Los Pinos</td><td>Sección 1</td><td></td><td></td><td></td><td>Ana Ríos</td><td>787-555-1234</td></tr><tr><td>3</td><td>15</td><td>HC2, Urb. Vista Verde</td><td></td><td></td><td></td><td></td><td></td><td></td></tr></table></div>• <b>A Buzón</b> y <b>B Ruta</b> son obligatorias: juntas identifican el buzón exacto. El 15 de HC1 y el 15 de HC2 son buzones distintos.<br>• C a H son opcionales. <b>H Teléfono</b> con 10 dígitos; se guarda como xxx-xxx-xxxx.<br>• Si la fila 1 tiene títulos, la app reconoce las columnas por su nombre aunque estén en otro orden.<br>• El orden de las filas no importa. Una fila por buzón, sin celdas combinadas.<br>• Acepta .xlsx, .xls y .csv.</div><button class="btn" data-act="tpl">⬇ Descargar plantilla de Excel</button><button class="btn pri" data-act="pickimp">📂 Elegir archivo para importar</button></div>'+ctCard()+
 '<div class="card"><h3 style="margin-top:0">📤 Exportar</h3><button class="btn pri" data-act="xday">Excel del día ('+fmt(curDay)+')</button><button class="btn" data-act="xall">Excel de todos los días</button><button class="btn pri" data-act="pdf">PDF del día (imprimir → Guardar PDF)</button><button class="btn" data-act="bak">Respaldo completo (.json)</button><p class="mute">Último respaldo: '+(S.set.lastBak?fmtTs(S.set.lastBak):'nunca')+'</p><button class="btn" data-act="pickrst">Restaurar respaldo</button></div>'+
 installCard()+'<div class="card"><h3 style="margin-top:0">⚙ Ajustes</h3><button class="btn" data-act="tog" data-k="oneh">Modo una mano (botones abajo): <b>'+(st.oneh?'SÍ':'NO')+'</b></button><button class="btn" data-act="tog" data-k="xl">Botones gigantes (carro): <b>'+(st.xl?'SÍ':'NO')+'</b></button><button class="btn" data-act="tog" data-k="tts">Leer en voz alta: <b>'+(st.tts?'SÍ':'NO')+'</b></button><button class="btn" data-act="tog" data-k="geo">📡 Aviso al llegar a una sección: <b>'+(st.geo?'SÍ':'NO')+'</b></button>'+(st.geo?'<button class="btn" data-act="geor">Radio del aviso: <b>'+(st.geoR||150)+' m</b></button><button class="btn" data-act="tog" data-k="geoAuto">Al llegar: <b>'+(st.geoAuto?'abrir la sección sola':'solo avisar')+'</b></button>':'')+'<button class="btn" data-act="msgtpl">💬 Editar mensaje al cliente</button><button class="btn" data-act="tog" data-k="pii">Incluir nombre y teléfono en Excel/PDF: <b>'+(st.pii?'SÍ':'NO')+'</b></button><button class="btn" data-act="setsnd">Sonido al sumar: <b>'+(st.snd?'SÍ':'NO')+'</b></button><button class="btn" data-act="setvib">Vibración: <b>'+(st.vib?'SÍ':'NO')+'</b></button><button class="btn" data-act="sethc">Alto contraste: <b>'+(st.hc?'SÍ':'NO')+'</b></button><p class="mute">Los datos se guardan solos en este teléfono. No se envían a ningún servidor. Haz un respaldo de vez en cuando: si el navegador limpia su memoria, se pierden.</p><p class="mute">🔒 Nombres y teléfonos son datos personales de clientes. El respaldo (.json) siempre los incluye: guárdalo en un lugar seguro y no lo compartas.</p></div>'+
-'<div class="card"><h3 style="margin-top:0">⚠ Zona delicada</h3><button class="btn bad" data-act="wipe">Borrar TODO en este teléfono</button></div><p class="mute" style="text-align:center">Control de Buzones v0.6</p>';}
+'<div class="card"><h3 style="margin-top:0">⚠ Zona delicada</h3><button class="btn bad" data-act="wipe">Borrar TODO en este teléfono</button></div><p class="mute" style="text-align:center">Control de Buzones v0.7</p>';}
 
 /* ---- importar ---- */
 function readBuf(f,cb){const r=new FileReader();r.onload=()=>cb(r.result);r.onerror=()=>toast('No pude leer el archivo',1);r.readAsArrayBuffer(f);}
@@ -489,7 +499,7 @@ function xDay(){const d=curDay,T=totals(d);const res=[['Reporte de entrega',fmt(
 const ids=S.sec.map(s=>s.id);if(S.mb.some(m=>!m.s||!SEC[m.s]))ids.push('');ids.forEach(id=>{const st=secStats(id);res.push([id?SEC[id].n:'Sin sección',st.n,st.t.n,st.t.p,st.t.s,st.t.p+st.t.s]);});res.push(['TOTAL',S.mb.length,T.n,T.p,T.s,T.p+T.s]);
 const P=!!S.set.pii;const det=[['Buzón','Ruta','Sección','Paquetes','SPR','Estado'].concat(P?['Nombre','Teléfono']:[])];S.mb.forEach(m=>{const c=cnt(m.id,d);if(c.p||c.s||c.e)det.push([m.n,m.r,secName(m),c.p,c.s,EST[c.e||'']].concat(P?[m.nm||'',m.tel||'']:[]));});
 const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,sheet(res,[24,12,14,10,8,8]),'Resumen');XLSX.utils.book_append_sheet(wb,sheet(det,[22,28,18,10,8,22,24,14]),'Entregas');XLSX.utils.book_append_sheet(wb,sheet(baseRows(),[22,28,18,24,12,12,24,14]),'Buzones');
-XLSX.utils.book_append_sheet(wb,secSheet(),'Secciones');XLSX.utils.book_append_sheet(wb,revSheet(d),'Revisión');XLSX.writeFile(wb,'buzones_'+d+'.xlsx');toast('Excel generado ✓');}
+XLSX.utils.book_append_sheet(wb,secSheet(),'Secciones');XLSX.utils.book_append_sheet(wb,pkSheet(d),'Rastreos');XLSX.utils.book_append_sheet(wb,revSheet(d),'Revisión');XLSX.writeFile(wb,'buzones_'+d+'.xlsx');toast('Excel generado ✓');}
 function xAll(){const hist=[['Fecha','Paquetes','SPR','Total','Buzones con entrega']],det=[['Fecha','Buzón','Ruta','Sección','Paquetes','SPR','Estado']];Object.keys(S.days).sort().forEach(d=>{const t=totals(d);hist.push([d,t.p,t.s,t.p+t.s,t.n]);S.mb.forEach(m=>{const c=cnt(m.id,d);if(c.p||c.s||c.e)det.push([d,m.n,m.r,secName(m),c.p,c.s,EST[c.e||'']]);});});
 const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,sheet(hist,[12,10,8,8,18]),'Historial');XLSX.utils.book_append_sheet(wb,sheet(det,[12,22,28,18,10,8]),'Entregas por día');XLSX.utils.book_append_sheet(wb,sheet(baseRows(),[22,28,18,24,12,12,24,14]),'Buzones');XLSX.utils.book_append_sheet(wb,secSheet(),'Secciones');XLSX.utils.book_append_sheet(wb,revSheet(today()),'Revisión');XLSX.writeFile(wb,'buzones_historial_'+today()+'.xlsx');toast('Excel generado ✓');}
 function printDay(){const d=curDay,T=totals(d);let h='<h1>Reporte de entrega</h1><p><b>Fecha:</b> '+fmt(d)+'</p><h2>Resumen por sección</h2><table><tr><th>Sección</th><th>Buzones</th><th>Con entrega</th><th>Paquetes</th><th>SPR</th><th>Total</th><th>Ubicación GPS</th></tr>';
@@ -609,6 +619,8 @@ h+=rvBlock('⏳ Paquetes sin marcar estado',R.pend,()=>cap(R.pend,m=>rvItem(m,'<
 h+=rvBlock('🏤 Se quedan en el correo',R.held,()=>cap(R.held,m=>'<div class="rvrow">'+rvItem(m,'<b>'+cnt(m.id,d).p+'</b> P'+(m.tel?'<br>'+telLinks(m):'<br><span class="mute">sin teléfono</span>'))+'<button class="btn sq" data-act="msg" data-id="'+m.id+'" aria-label="Mensaje al cliente del buzón '+esc(m.n)+'">💬</button></div>'),1,'info');
 h+=rvBlock('✅ Entregados',R.ent,()=>cap(R.ent,m=>rvItem(m,'<b>'+cnt(m.id,d).p+'</b> P')),0,'info');
 if(R.estNoPkg.length)h+=rvBlock('❔ Estado marcado sin paquetes',R.estNoPkg,()=>cap(R.estNoPkg,m=>rvItem(m,EST[estOf(m.id,d)])),0);
+const PK=pkPending(d),ALL=pkAll(d);if(ALL.length)h+=rvBlock('📦 Rastreos sin buzón asignado',PK,()=>cap(PK,p=>'<div class="rvrow"><div class="grp" style="flex:1"><b>'+esc(p.a||'(sin dirección)')+'</b><br><span class="mono">'+trkFmt(p.trk)+'</span><br><span class="mute">'+esc(PKWHY[p.w]||p.w||'')+'</span></div><button class="btn ghost pri" data-act="pkassign" data-t="'+esc(p.trk)+'">Asignar</button></div>'),1,'bad');
+const AD=S.mb.filter(m=>m.add).sort(cmpMb);h+=rvBlock('🆕 Buzones agregados (no estaban en tu lista)',AD,()=>cap(AD,m=>rvItem(m,'<span class="mute">'+(m.add.src==='manifiesto'?'del manifiesto':'de contactos')+'<br>'+fmtTs(m.add.ts)+'</span>'))+'<button class="btn" data-act="addok">✓ Ya los revisé (quitar de la lista)</button>',1,'warn');
 h+='<h3>Buzones repetidos</h3><p class="mute">Es normal que un número se repita si cambia el sector, urb. o calle. La app avisa al marcarlos.</p>';
 h+=rvBlock('⚠ Mismo número en varias rutas',R.dups,()=>cap(R.dups,g=>'<div class="grp"><b>'+esc(g.n)+'</b> → '+g.list.map(m=>'<button class="lnk" data-act="editmb" data-id="'+m.id+'">'+esc(m.r||'sin ruta')+'</button>').join(' · ')+'</div>'),0,'info');
 if(R.exact.length)h+=rvBlock('🛑 Duplicado exacto (misma ruta)',R.exact,()=>cap(R.exact,g=>'<div class="grp"><b>'+esc(g.n)+'</b> · '+esc(g.list[0].r||'sin ruta')+' — corrige o elimina uno</div>'),1,'bad');
@@ -630,6 +642,7 @@ R.pend.forEach(m=>add('Paquetes sin marcar estado',m,cnt(m.id,d).p+' paquete(s)'
 R.held.forEach(m=>add('Se queda en el correo',m,cnt(m.id,d).p+' paquete(s)'+(P&&m.tel?' · '+m.tel:'')+(P&&m.nm?' · '+m.nm:'')));
 R.dups.forEach(g=>g.list.forEach(m=>add('Número repetido',m,'También en: '+twins(m).map(x=>x.r||'sin ruta').join(', '))));
 R.exact.forEach(g=>add('Duplicado exacto',g.list[0],'Misma ruta y número'));
+pkPending(d).forEach(p=>rows.push(['Rastreo sin buzón',p.a,'','',p.trk+' · '+(PKWHY[p.w]||p.w||'')]));S.mb.filter(m=>m.add).forEach(m=>add('Buzón agregado ('+(m.add.src||'')+')',m,fmtTs(m.add.ts)));
 R.noRoute.forEach(m=>add('Sin ruta',m));R.noSec.forEach(m=>add('Sin sección',m));R.noName.forEach(m=>add('Sin nombre',m));R.noTel.forEach(m=>add('Sin teléfono',m));
 const L=S.lastImp;if(L){(L.badTel||[]).forEach(b=>rows.push(['Teléfono inválido (importación)',b.n,b.r,'','Fila '+b.row]));(L.nf||[]).forEach(z=>rows.push(['No encontrado (importación)',z.n,z.r,'','Fila '+z.row]));(L.amb||[]).forEach(z=>rows.push(['No asignado: ambiguo',z.n,'','',z.routes.join(', ')]));}
 if(rows.length===3)rows.push(['Sin asuntos pendientes','','','','']);return sheet(rows,[30,18,28,16,40]);}
@@ -648,27 +661,31 @@ const ws=wb.Sheets[wb.SheetNames[0]];const rows=ws?XLSX.utils.sheet_to_json(ws,{
 if(!S.mb.length){toast('Primero importa la lista de buzones (manifiesto)',1);return;}
 let map=ctCols(rows[0]),st=1,byHead=true;if(map.n==null||(!map.nm.length&&!map.tel.length)){map={n:0,r:1,nm:[2],tel:[3,4,5]};byHead=false;st=/buz|n[uú]m|dir/i.test(String(rows[0][0]))?1:0;}
 const cell=(r,i)=>i==null?'':String(r[i]==null?'':r[i]).trim();
-const idx={};S.mb.forEach(m=>{idx[keyOf(m)]=m;});const G={},nf=[],amb=[],badTel=[];let empty=0,loose=0,merged=0;
+const idx={};S.mb.forEach(m=>{idx[keyOf(m)]=m;});const G={},nf=[],amb=[],badTel=[];let empty=0,loose=0,merged=0,hcm=0;
 for(let i=st;i<rows.length;i++){const r=rows[i],n=cell(r,map.n),rt=cell(r,map.r);if(!n){continue;}
 const nms=map.nm.map(k=>cell(r,k)).join('/').split('/').map(x=>x.trim()).filter(Boolean);const tels=[];map.tel.forEach(k=>{const P=parseTels(cell(r,k));tels.push(...P.ok);P.bad.forEach(v=>badTel.push({row:i+1,n,r:rt,v}));});
 if(!nms.length&&!tels.length){empty++;continue;}
-const x={row:i+1,n,r:rt};const hit=findMb(x,idx);if(hit.amb){amb.push({row:i+1,n,routes:hit.amb.map(m=>m.r||'sin ruta')});continue;}if(!hit.m){nf.push({row:i+1,n,r:rt});continue;}if(hit.loose)loose++;
+const x={row:i+1,n,r:rt};let hit=findMb(x,idx);if(!hit.m&&!hit.amb&&rt&&hcOf(rt)){const cd=hcCands(hcOf(rt),n);if(cd.length===1){hit={m:cd[0]};hcm++;}else if(cd.length>1)hit={amb:cd};}
+if(hit.amb){amb.push({row:i+1,n,routes:hit.amb.map(m=>m.r||'sin ruta')});continue;}
+if(!hit.m){if(rt){const k='new:'+norm(rt)+'|'+norm(n);const g=G[k]||(G[k]={m:null,n,r:rt,nms:[],tels:[],rows:[]});if(g.rows.length)merged++;g.rows.push(i+1);g.nms.push(...nms);g.tels.push(...tels);}else nf.push({row:i+1,n,r:''});continue;}if(hit.loose)loose++;
 const g=G[hit.m.id]||(G[hit.m.id]={m:hit.m,nms:[],tels:[],rows:[]});if(g.rows.length)merged++;g.rows.push(i+1);g.nms.push(...nms);g.tels.push(...tels);}
-const items=Object.values(G).map(g=>{const m=g.m,nn=joinNms(g.nms),nt=joinTels(g.tels),cn=nmList(m),ct=telList(m);const NN=nn?nn.split(' / '):[],NT=nt?nt.split(' / '):[];
+const items=Object.values(G).map(g=>{const nn=joinNms(g.nms),nt=joinTels(g.tels);if(!g.m)return {id:'new:'+norm(g.r)+'|'+norm(g.n),m:{n:g.n,r:g.r,nm:'',tel:''},nn,nt,kind:'crear',rows:g.rows,ch:''};const m=g.m,cn=nmList(m),ct=telList(m);const NN=nn?nn.split(' / '):[],NT=nt?nt.split(' / '):[];
 let kind='nuevo';if(m.nm||m.tel){kind=(sameSet(cn,NN,norm)&&sameSet(ct,NT,x=>x))?'igual':'conflicto';}return {id:m.id,m,nn,nt,kind,rows:g.rows,ch:''};});
-const nuevos=items.filter(x=>x.kind==='nuevo'),conf=items.filter(x=>x.kind==='conflicto'),igual=items.filter(x=>x.kind==='igual');
+const crear=items.filter(x=>x.kind==='crear'),nuevos=items.filter(x=>x.kind==='nuevo'),conf=items.filter(x=>x.kind==='conflicto'),igual=items.filter(x=>x.kind==='igual');
 const imp={ts:Date.now(),file:f.name||'',mode:'contactos',badTel:badTel.slice(0,200),nf:nf.slice(0,200),amb:amb.slice(0,200),conf:[],multi:[]};
 let h='<h2>Importar contactos</h2><p class="mute">'+esc(f.name||'')+' · columnas '+(byHead?'reconocidas por título':'por posición (A Buzón, B Ruta, C Nombre, D-F Teléfono)')+'</p><div class="card"><div class="tot"><div><b>'+nuevos.length+'</b>Nuevos</div><div><b>'+conf.length+'</b>Para verificar</div><div><b>'+igual.length+'</b>Iguales</div></div></div>';
 if(byHead&&map.r==null)h+='<p class="alert">⚠ No encontré la columna de <b>Ruta</b>. Solo se asignan números que no se repiten.</p>';
 if(conf.length)h+='<p class="note">'+conf.length+' buzón(es) ya tienen otro contacto. En el próximo paso decides uno por uno: Agregar, Reemplazar u Omitir.</p>';
+if(crear.length)h+='<div class="note">🆕 '+crear.length+' buzón(es) no están en tu lista. Se <b>agregan</b> con su contacto y quedan en el reporte para que los revises:<br>'+crear.slice(0,8).map(x=>'<b>'+esc(x.m.n)+'</b> · '+esc(x.m.r)+' (fila '+x.rows.join(', ')+')').join('<br>')+(crear.length>8?'<br>…':'')+'</div>';
+if(hcm)h+='<p class="note">'+hcm+' fila(s) se asignaron por la ruta HC (la ruta estaba escrita distinto, pero ese número existe una sola vez en esa HC).</p>';
 if(merged)h+='<p class="note">'+merged+' fila(s) eran del mismo buzón y se unieron.</p>';
 if(loose)h+='<p class="note">'+loose+' fila(s) sin ruta se asignaron porque ese número existe una sola vez.</p>';
-if(nf.length)h+='<div class="alert">No encontré '+nf.length+' buzón(es) con esa ruta y número (no se asignan):<br>'+nf.slice(0,6).map(z=>'Fila '+z.row+': '+esc(z.n)+' · '+esc(z.r||'sin ruta')).join('<br>')+(nf.length>6?'<br>…':'')+'</div>';
+if(nf.length)h+='<div class="alert">No encontré '+nf.length+' buzón(es) y la fila no trae ruta, así que no se pueden agregar:<br>'+nf.slice(0,6).map(z=>'Fila '+z.row+': '+esc(z.n)+' · '+esc(z.r||'sin ruta')).join('<br>')+(nf.length>6?'<br>…':'')+'</div>';
 if(amb.length)h+='<div class="alert">⚠ '+amb.length+' fila(s) sin ruta con número repetido. No se asignan para no mezclar:<br>'+amb.slice(0,6).map(z=>'Fila '+z.row+': '+esc(z.n)+' → '+esc(z.routes.join(', '))).join('<br>')+(amb.length>6?'<br>…':'')+'</div>';
 if(badTel.length)h+='<div class="alert">📞 '+badTel.length+' teléfono(s) inválido(s) no se guardan:<br>'+badTel.slice(0,6).map(b=>'Fila '+b.row+': '+esc(b.n)+' → «'+esc(b.v)+'»').join('<br>')+(badTel.length>6?'<br>…':'')+'</div>';
 if(empty)h+='<p class="mute">'+empty+' fila(s) sin nombre ni teléfono se ignoraron.</p>';
-if(!nuevos.length&&!conf.length){h+='<p class="mute">No hay nada nuevo que guardar.</p><button class="btn" id="ctno">Cerrar</button>';S.lastImp=Object.assign(imp,{res:{ok:0,same:igual.length}});save();modal(h,(o,c)=>{$('#ctno',o).onclick=()=>{c();render(1);};});return;}
-h+='<button class="btn pri" id="ctgo">'+(conf.length?'Verificar '+conf.length+' y continuar':'Guardar '+nuevos.length+' contacto(s)')+'</button><button class="btn" id="ctno">Cancelar</button>';
+if(!nuevos.length&&!conf.length&&!crear.length){h+='<p class="mute">No hay nada nuevo que guardar.</p><button class="btn" id="ctno">Cerrar</button>';S.lastImp=Object.assign(imp,{res:{ok:0,same:igual.length}});save();modal(h,(o,c)=>{$('#ctno',o).onclick=()=>{c();render(1);};});return;}
+h+='<button class="btn pri" id="ctgo">'+(conf.length?'Verificar '+conf.length+' y continuar':'Guardar '+(nuevos.length+crear.length)+' contacto(s)')+'</button><button class="btn" id="ctno">Cancelar</button>';
 modal(h,(o,c)=>{$('#ctno',o).onclick=c;$('#ctgo',o).onclick=()=>{c();if(conf.length)ctReview(items,imp);else ctApply(items,imp);};});});}
 function ctShow(nm,tel){return (nm?'👤 '+esc(nm):'<span class="mute">sin nombre</span>')+'<br>'+(tel?'📞 '+esc(tel):'<span class="mute">sin teléfono</span>');}
 function ctReview(items,imp){const conf=items.filter(x=>x.kind==='conflicto').sort((a,b)=>cmpMb(a.m,b.m));
@@ -678,11 +695,11 @@ const by={};conf.forEach(x=>by[x.id]=x);const upd=()=>{let d=0;o.querySelectorAl
 o.addEventListener('click',e=>{const b=e.target.closest('[data-ch],[data-all]');if(!b)return;if(b.dataset.all)conf.forEach(x=>x.ch=b.dataset.all);else by[b.closest('.ctcmp').dataset.id].ch=b.dataset.ch;upd();});upd();
 $('#ctno',o).onclick=c;$('#ctok',o).onclick=()=>{c();ctApply(items,imp);};});}
 function ctApply(items,imp){const undo=[];let nw=0,ad=0,rp=0,sk=0,same=0;
-items.forEach(x=>{const m=MB[x.id];if(!m)return;if(x.kind==='igual'){same++;return;}let act=x.kind==='nuevo'?'rep':(x.ch||'skip');if(act==='skip'){sk++;return;}
+let cr=0;items.forEach(x=>{if(x.kind==='crear'){if(S.mb.some(z=>keyOf(z)===norm(x.m.r)+'|'+norm(x.m.n)))return;const nm={id:uid(),n:x.m.n,r:x.m.r,s:'',t:'',loc:null,nm:x.nn,tel:x.nt,add:{src:'contactos',ts:Date.now(),file:imp.file}};S.mb.push(nm);undo.push({id:nm.id,created:1});cr++;return;}const m=MB[x.id];if(!m)return;if(x.kind==='igual'){same++;return;}let act=x.kind==='nuevo'?'rep':(x.ch||'skip');if(act==='skip'){sk++;return;}
 undo.push({id:m.id,nm:m.nm||'',tel:m.tel||''});if(act==='add'){m.nm=joinNms(nmList(m).concat(x.nn?x.nn.split(' / '):[]));const all=telList(m).concat(x.nt?x.nt.split(' / '):[]);if(new Set(all).size>MAXTEL)toast('Buzón '+m.n+': máximo '+MAXTEL+' teléfonos, se guardaron los primeros',1);m.tel=joinTels(all);ad++;}else{m.nm=x.nn;m.tel=x.nt;x.kind==='nuevo'?nw++:rp++;}});
-if(undo.length)S.ctUndo={ts:Date.now(),items:undo};imp.res={ok:nw+ad+rp,same,nuevos:nw,agregados:ad,reemplazados:rp,omitidos:sk};S.lastImp=imp;save();render(1);
-modal('<h2>Contactos guardados ✓</h2><div class="card"><div class="tot"><div><b>'+nw+'</b>Nuevos</div><div><b>'+(ad+rp)+'</b>Actualizados</div><div><b>'+sk+'</b>Omitidos</div></div><div class="mute" style="text-align:center;margin-top:.3rem">'+ad+' agregados · '+rp+' reemplazados · '+same+' iguales</div></div>'+((imp.nf.length+imp.amb.length+imp.badTel.length)?'<p class="alert">'+(imp.nf.length+imp.amb.length)+' fila(s) sin asignar y '+imp.badTel.length+' teléfono(s) inválido(s). Están en el reporte.</p>':'')+(undo.length?'<button class="btn bad" id="cun">↩ Deshacer esta importación</button>':'')+'<button class="btn pri" id="crv">📋 Ver reporte de revisión</button><button class="btn" id="cfn">Cerrar</button>',(o,c)=>{$('#cfn',o).onclick=c;$('#crv',o).onclick=()=>{c();tab='rev';render();};const u=$('#cun',o);if(u)u.onclick=()=>{c();ctUndo();};});fb();}
-function ctUndo(){const u=S.ctUndo;if(!u)return;ask('¿Deshacer la importación de contactos del '+fmtTs(u.ts)+'? Se restauran '+u.items.length+' buzón(es) como estaban.','Deshacer',()=>{u.items.forEach(z=>{const m=MB[z.id];if(m){m.nm=z.nm;m.tel=z.tel;}});S.ctUndo=null;save();render(1);toast('Contactos restaurados ↩');});}
+reindex();if(undo.length)S.ctUndo={ts:Date.now(),items:undo};imp.res={ok:nw+ad+rp+cr,creados:cr,same,nuevos:nw,agregados:ad,reemplazados:rp,omitidos:sk};S.lastImp=imp;save();render(1);
+modal('<h2>Contactos guardados ✓</h2>'+(cr?'<p class="note">🆕 '+cr+' buzón(es) agregado(s) a tu lista. Están en el reporte, en «Buzones agregados».</p>':'')+'<div class="card"><div class="tot"><div><b>'+nw+'</b>Nuevos</div><div><b>'+(ad+rp)+'</b>Actualizados</div><div><b>'+sk+'</b>Omitidos</div></div><div class="mute" style="text-align:center;margin-top:.3rem">'+ad+' agregados · '+rp+' reemplazados · '+same+' iguales</div></div>'+((imp.nf.length+imp.amb.length+imp.badTel.length)?'<p class="alert">'+(imp.nf.length+imp.amb.length)+' fila(s) sin asignar y '+imp.badTel.length+' teléfono(s) inválido(s). Están en el reporte.</p>':'')+(undo.length?'<button class="btn bad" id="cun">↩ Deshacer esta importación</button>':'')+'<button class="btn pri" id="crv">📋 Ver reporte de revisión</button><button class="btn" id="cfn">Cerrar</button>',(o,c)=>{$('#cfn',o).onclick=c;$('#crv',o).onclick=()=>{c();tab='rev';render();};const u=$('#cun',o);if(u)u.onclick=()=>{c();ctUndo();};});fb();}
+function ctUndo(){const u=S.ctUndo;if(!u)return;ask('¿Deshacer la importación de contactos del '+fmtTs(u.ts)+'? Se restauran '+u.items.length+' buzón(es) como estaban.','Deshacer',()=>{u.items.forEach(z=>{const m=MB[z.id];if(!m)return;if(z.created){purgeCounts(z.id);S.mb=S.mb.filter(x=>x.id!==z.id);}else{m.nm=z.nm;m.tel=z.tel;}});S.ctUndo=null;reindex();save();render(1);toast('Contactos restaurados ↩');});}
 
 /* ===== AVISO AL LLEGAR A UNA SECCIÓN (geocerca) ===== */
 let geoW=null,geoIn=null,geoPend=null;const geoLast={};
@@ -714,6 +731,60 @@ const sh=$('#msh',o);if(sh)sh.onclick=()=>{navigator.share({text:ta.value}).catc
 function msgTplModal(){const ex={id:'_ej',n:'15',nm:'Ana Ríos',tel:''};modal('<h2>💬 Mensaje al cliente</h2><p class="mute">Texto base. Al usarlo se llenan: <b>{nombre}</b>, <b>{cantidad}</b>, <b>{paquetes}</b> (paquete/paquetes), <b>{disponibles}</b> (disponible/disponibles), <b>{buzon}</b>.</p><textarea id="tplt" class="msgta">'+esc(S.set.msg||MSG_DEF)+'</textarea><div class="lbl">Vista previa (2 paquetes)</div><div class="note" id="tplp"></div><button class="btn ok" id="tok">Guardar</button><button class="btn" id="tdf">Restaurar texto original</button><button class="btn" id="tno">Cancelar</button>',(o,c)=>{const ta=$('#tplt',o);const pv=()=>{$('#tplp',o).textContent=msgFill(ta.value,ex,2);};ta.addEventListener('input',pv);pv();
 $('#tok',o).onclick=()=>{const v=ta.value.trim();S.set.msg=(!v||v===MSG_DEF)?'':v;save();c();toast('Mensaje guardado ✓');};$('#tdf',o).onclick=()=>{ta.value=MSG_DEF;pv();};$('#tno',o).onclick=c;});}
 
+/* ===== MANIFIESTO DE PAQUETES (rastreos del día) ===== */
+/* Archivo: Label ID (rastreo) + Customer Address ("HC 3 BOX 8078"). Cada rastreo suma 1 paquete al buzón exacto (ruta HC + número). */
+const PKWHY={'sin buzón':'Dirección sin número de buzón (solo la ruta)','ambiguo':'Ese número existe en más de una sección de la ruta: escoge cuál','no reconocida':'Dirección que no es de ruta HC/RR'};
+function hcOf(s){const x=norm(s).match(/\b(HC|RR)\s*-?\s*0*(\d+)\b/);return x?x[1]+x[2]:'';}
+const nNum=s=>norm(s).replace(/^0+(?=\d)/,'');
+function parseAddr(a){const s=norm(a);const x=s.match(/^(HC|RR)\s*-?\s*0*(\d+)(?:\s*(?:BOX|BX|BZN|BUZON|#)\s*#?\s*0*(\d+[A-Z]?))?/);if(!x)return {hc:'',box:'',route:''};return {hc:x[1]+x[2],route:x[1]+' '+x[2],box:x[3]||''};}
+function hcCands(hc,box){return S.mb.filter(m=>hcOf(m.r)===hc&&nNum(m.n)===nNum(box));}
+const trkFmt=t=>esc(String(t).replace(/(.{4})/g,'$1 ').trim());
+function pkAll(d){const x=S.days[d||curDay];if(!x||!x.pk)return [];return Object.keys(x.pk).map(t=>Object.assign({trk:t},x.pk[t]));}
+function pkOf(id,d){return pkAll(d).filter(p=>p.m===id);}
+function pkPending(d){return pkAll(d).filter(p=>!p.m);}
+function pkAlert(){const n=pkPending().length;return n?'<div class="alert">📦 '+n+' paquete(s) del manifiesto sin buzón asignado.<button class="btn" data-act="tab" data-t="rev">Ver y asignar</button></div>':'';}
+function pkHtml(m){const L=pkOf(m.id);if(!L.length)return '';return '<details class="pk"'+(L.length<=3?' open':'')+'><summary>📦 Rastreos de hoy ('+L.length+')</summary>'+L.map(p=>'<div class="pkrow"><span class="mono">'+trkFmt(p.trk)+'</span><button class="btn ghost'+(p.k==='s'?' spr':'')+'" data-act="pktype" data-t="'+esc(p.trk)+'" aria-label="Rastreo terminado en '+esc(p.trk.slice(-4))+': '+(p.k==='s'?'SPR':'Paquete')+'. Tocar para cambiar">'+(p.k==='s'?'SPR':'Paquete')+' ⇄</button></div>').join('')+'<p class="mute">Toca Paquete ⇄ SPR si cabe en el buzón.</p></details>';}
+function pkToggle(t){if(closedBlock())return;const x=S.days[curDay],p=x&&x.pk&&x.pk[t];if(!p||!p.m)return;const c=x.c[p.m]||(x.c[p.m]={p:0,s:0});const from=p.k||'p',to=from==='p'?'s':'p';if(c[from]>0)c[from]--;c[to]++;p.k=to;save();fb();refreshCount();toast('Rastreo …'+t.slice(-4)+': '+(to==='s'?'SPR':'Paquete'));}
+function fileDate(name){const x=String(name).match(/(\d{2})(\d{2})(20\d{2})/);if(!x)return '';const d=x[3]+'-'+x[1]+'-'+x[2];return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d)?d:'';}
+function mfCard(){const x=S.days[curDay],n=pkAll().length,u=x&&x.mfu;return '<div class="card"><h3 style="margin-top:0">📦 Manifiesto de paquetes del día</h3><div class="note">El Excel que sale del sistema con <b>Label ID</b> (rastreo) y <b>Customer Address</b>:<div class="tw"><table><tr><th></th><th>A</th><th>B</th></tr><tr><td>1</td><td>Label ID</td><td>Customer Address</td></tr><tr><td>2</td><td>9200190213424519218465</td><td>HC 3 BOX 8078</td></tr><tr><td>3</td><td>9200190261253919715901</td><td>HC 3</td></tr></table></div>• Cada rastreo suma <b>1 paquete</b> a su buzón (ruta HC + número). Si cabe en el buzón, lo cambias a SPR con un toque.<br>• Si sale otro archivo el mismo día, impórtalo también: <b>solo se suman los rastreos nuevos</b>.<br>• «HC 3» sin número queda <b>pendiente</b> para que lo asignes.<br>• Un buzón que no está en tu lista se <b>agrega</b> y sale en el reporte.</div>'+(n?'<p class="mute">Hoy: '+n+' rastreo(s) cargado(s) · '+pkPending().length+' sin buzón.</p>':'')+'<button class="btn pri" data-act="pickmf">📂 Importar manifiesto de paquetes</button>'+(u?'<button class="btn bad" data-act="mfundo">↩ Deshacer última importación ('+u.trks.length+' rastreos)</button>':'')+'</div>';}
+function doImportMf(f){readBuf(f,buf=>{let wb;try{wb=XLSX.read(buf,{type:'array'});}catch(e){toast('El archivo no es un Excel o CSV válido',1);return;}
+const ws=wb.Sheets[wb.SheetNames[0]];const rows=ws?XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false}):[];const raw=ws?XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true}):[];if(!rows.length){toast('El archivo está vacío',1);return;}
+let ti=-1,ai=-1;rows[0].forEach((h,i)=>{const s=String(h);if(ti<0&&/label|track|rastreo|gu[ií]a/i.test(s))ti=i;else if(ai<0&&/address|direcci|addr/i.test(s))ai=i;});let st=1,byHead=true;if(ti<0||ai<0){ti=0;ai=1;byHead=false;st=/\d{10,}/.test(String(rows[0][0]))?0:1;}
+const fd=fileDate(f.name);let day=curDay;const seen={},out=[];let dupFile=0,noTrk=0,numCells=0;
+for(let i=st;i<rows.length;i++){const trk=String(rows[i][ti]==null?'':rows[i][ti]).replace(/\s/g,'').toUpperCase(),a=String(rows[i][ai]==null?'':rows[i][ai]).trim();if(!trk){if(a)noTrk++;continue;}
+if(typeof (raw[i]||[])[ti]==='number'&&trk.replace(/\D/g,'').length>15)numCells++;if(seen[trk]){dupFile++;continue;}seen[trk]=1;
+const P=parseAddr(a),r={trk,a,row:i+1};if(!P.hc)r.why='no reconocida';else if(!P.box)r.why='sin buzón';else{const c=hcCands(P.hc,P.box);if(c.length===1)r.m=c[0].id;else if(c.length>1){r.why='ambiguo';r.cand=c.map(m=>m.id);}else{r.nw={n:P.box,r:P.route};}}out.push(r);}
+if(!out.length){toast('No encontré rastreos. Revisa que la columna A tenga el Label ID.',1);return;}
+const show=()=>{const ex=(S.days[day]&&S.days[day].pk)||{},nu=out.filter(r=>!ex[r.trk]),already=out.length-nu.length;const asg=nu.filter(r=>r.m).length,nwB={};nu.forEach(r=>{if(r.nw)nwB[norm(r.nw.r)+'|'+norm(r.nw.n)]=r.nw;});const NB=Object.values(nwB),pend=nu.filter(r=>r.why);const toNew=nu.filter(r=>r.nw).length;
+let h='<h2>Manifiesto de paquetes</h2><p class="mute">'+esc(f.name||'')+' · '+(byHead?'columnas reconocidas por título':'columnas A (rastreo) y B (dirección)')+'</p><div class="note">Se carga al día: <b>'+fmt(day)+'</b>'+(fd&&fd!==day?'<br>⚠ El nombre del archivo dice <b>'+fmt(fd)+'</b>.<button class="btn" id="mfday">Cargar al '+fmt(fd)+'</button>':'')+'</div>';
+if(isClosed(day))h+='<p class="alert">🔒 Ese día está cerrado. Reábrelo en Días para importar.</p>';
+h+='<div class="card"><div class="tot"><div><b>'+nu.length+'</b>Rastreos nuevos</div><div><b>'+(asg+toNew)+'</b>Con buzón</div><div><b>'+pend.length+'</b>Pendientes</div></div></div>';
+if(already)h+='<p class="note">'+already+' rastreo(s) ya estaban cargados ese día y no se suman otra vez.</p>';
+if(dupFile)h+='<p class="note">'+dupFile+' rastreo(s) repetidos en el archivo se cuentan una vez.</p>';
+if(numCells)h+='<p class="alert">⚠ '+numCells+' rastreo(s) vienen como número en Excel y pueden estar incompletos (Excel corta después de 15 dígitos). Pide el archivo con esa columna como texto.</p>';
+if(NB.length)h+='<div class="note">🆕 '+NB.length+' buzón(es) no están en tu lista y se <b>agregan</b> ('+toNew+' paquete(s)). Quedan en el reporte para que les asignes sección:<br>'+NB.slice(0,10).map(b=>'<b>'+esc(b.n)+'</b> · '+esc(b.r)).join('<br>')+(NB.length>10?'<br>…':'')+'</div>';
+if(pend.length)h+='<div class="alert">📦 '+pend.length+' paquete(s) quedan <b>pendientes</b> para que los asignes a mano:<br>'+pend.slice(0,8).map(r=>'Fila '+r.row+': '+esc(r.a||'(vacía)')+' — '+esc(PKWHY[r.why])).join('<br>')+(pend.length>8?'<br>…':'')+'</div>';
+if(noTrk)h+='<p class="mute">'+noTrk+' fila(s) sin rastreo se ignoraron.</p>';
+h+=(nu.length&&!isClosed(day)?'<button class="btn pri" id="mfgo">Importar '+nu.length+' rastreo(s)</button>':'<p class="mute">No hay rastreos nuevos para ese día.</p>')+'<button class="btn" id="mfno">Cancelar</button>';
+modal(h,(o,c)=>{$('#mfno',o).onclick=c;const dd=$('#mfday',o);if(dd)dd.onclick=()=>{c();day=fd;show();};const g=$('#mfgo',o);if(g)g.onclick=()=>{c();applyMf(nu,day,f.name||'');};});};show();});}
+function applyMf(rows,day,file){if(isClosed(day)){toast('Ese día está cerrado',1);return;}let x=S.days[day];if(!x)x=S.days[day]={c:{},log:[]};x.pk=x.pk||{};const now=Date.now(),created=[],nwId={};
+rows.forEach(r=>{if(x.pk[r.trk])return;let id=r.m||'';if(r.nw){const k=norm(r.nw.r)+'|'+norm(r.nw.n);if(!nwId[k]){const ex=S.mb.find(m=>keyOf(m)===k);if(ex)nwId[k]=ex.id;else{const m={id:uid(),n:r.nw.n,r:r.nw.r,s:'',t:'',loc:null,nm:'',tel:'',add:{src:'manifiesto',ts:now,file}};S.mb.push(m);created.push(m.id);nwId[k]=m.id;}}id=nwId[k];}
+x.pk[r.trk]={m:id,a:r.a,k:'p',t:now,f:file,w:id?'':(r.why||''),cd:r.cand||null};if(id){const c=x.c[id]||(x.c[id]={p:0,s:0});c.p++;}});
+x.mfu={ts:now,trks:rows.map(r=>r.trk),created,file};reindex();save();if(day!==curDay){curDay=day;}render();
+const pend=pkPending(day).length,asg=rows.length-rows.filter(r=>!r.m&&!r.nw).length;
+modal('<h2>Manifiesto importado ✓</h2><div class="card"><div class="tot"><div><b>'+rows.length+'</b>Rastreos</div><div><b>'+asg+'</b>Con buzón</div><div><b>'+pend+'</b>Pendientes</div></div><div class="mute" style="text-align:center;margin-top:.3rem">'+fmt(day)+'</div></div>'+(created.length?'<p class="note">🆕 '+created.length+' buzón(es) agregado(s) a tu lista: '+created.map(id=>'<b>'+esc(MB[id].n)+'</b>').join(', ')+'. Asígnales sección.</p>':'')+(pend?'<button class="btn pri" id="mfrev">📦 Asignar los '+pend+' pendiente(s)</button>':'')+'<button class="btn bad" id="mfun">↩ Deshacer esta importación</button><button class="btn" id="mfok">Listo</button>',(o,c)=>{$('#mfok',o).onclick=c;const r=$('#mfrev',o);if(r)r.onclick=()=>{c();tab='rev';render();};$('#mfun',o).onclick=()=>{c();mfUndo(day);};});fb();}
+function mfUndo(day){const x=S.days[day];if(!x||!x.mfu)return;const u=x.mfu;ask('¿Deshacer la importación del manifiesto ('+u.trks.length+' rastreos)? Se restan esos paquetes'+(u.created.length?' y se quitan los '+u.created.length+' buzón(es) que se agregaron':'')+'.','Deshacer',()=>{
+u.trks.forEach(t=>{const p=x.pk&&x.pk[t];if(!p)return;if(p.m&&x.c[p.m]){const c=x.c[p.m];c[p.k||'p']=Math.max(0,c[p.k||'p']-1);if(!c.p&&!c.s&&!c.e)delete x.c[p.m];}delete x.pk[t];});
+u.created.forEach(id=>{const m=MB[id];if(m&&!m.nm&&!m.tel&&!S.mb.some(z=>z.id===id&&z.s)){purgeCounts(id);S.mb=S.mb.filter(z=>z.id!==id);}});delete x.mfu;reindex();save();render();toast('Importación del manifiesto deshecha ↩');});}
+function pkAssignModal(t){const x=S.days[curDay],p=x&&x.pk&&x.pk[t];if(!p)return;if(closedBlock())return;const P=parseAddr(p.a),cand=(p.cd||[]).map(id=>MB[id]).filter(Boolean);
+const list=q=>{const k=norm(q);let a=S.mb;if(P.hc)a=a.filter(m=>hcOf(m.r)===P.hc||!hcOf(m.r));if(k)a=a.filter(m=>norm(m.n).startsWith(k)||norm(m.n).includes(k));return a.slice().sort(cmpMb).slice(0,40);};
+const btn=m=>'<button class="opt" data-mb="'+m.id+'"><span><b>'+esc(m.n)+'</b>'+(twins(m).length?' <span class="tag">⚠</span>':'')+'<br><span class="mute">'+esc(m.r||'Sin ruta')+' · '+esc(secName(m))+'</span></span></button>';
+modal('<h2>Asignar paquete</h2><div class="note"><b>'+esc(p.a||'(sin dirección)')+'</b><br><span class="mono">'+trkFmt(t)+'</span><br>'+esc(PKWHY[p.w]||'')+'</div>'+(cand.length?'<div class="lbl">Buzones posibles</div>'+cand.map(btn).join(''):'')+'<label class="lbl" for="pkq">Buscar buzón'+(P.hc?' en '+esc(P.route):'')+'</label><input id="pkq" type="text" inputmode="text" autocomplete="off" placeholder="Número del buzón"><div id="pkl"></div><button class="btn bad" id="pkdel">Quitar este rastreo (no es de mi ruta)</button><button class="btn" id="pkno">Cancelar</button>',(o,c)=>{
+const q=$('#pkq',o),l=$('#pkl',o);const up=()=>{l.innerHTML=q.value.trim()?list(q.value).map(btn).join('')||'<p class="mute">Ningún buzón con ese número.</p>':'';};q.addEventListener('input',up);up();
+o.addEventListener('click',e=>{const b=e.target.closest('[data-mb]');if(!b)return;const m=MB[b.dataset.mb];const go=()=>{p.m=m.id;p.w='';p.cd=null;const cc=x.c[m.id]||(x.c[m.id]={p:0,s:0});cc[p.k||'p']++;save();c();render(1);toast('Asignado al buzón '+m.n+' ✓');fb();};if(twins(m).length)ask('Ojo: el '+m.n+' se repite. ¿Es el de «'+(m.r||'sin ruta')+'»?','Sí, ese',go);else go();});
+$('#pkdel',o).onclick=()=>{ask('¿Quitar el rastreo …'+t.slice(-4)+' de este día?','Quitar',()=>{delete x.pk[t];save();c();render(1);toast('Rastreo quitado');},1);};$('#pkno',o).onclick=c;});}
+function pkSheet(d){const r=[['Rastreo','Dirección (manifiesto)','Buzón','Ruta','Sección','Tipo','Estado del buzón','Nota']];pkAll(d).sort((a,b)=>String(a.a).localeCompare(String(b.a),'es',{numeric:true})).forEach(p=>{const m=MB[p.m];r.push([p.trk,p.a,m?m.n:'',m?m.r:'',m?secName(m):'',p.k==='s'?'SPR':'Paquete',m?EST[estOf(m.id,d)]:'',m?'':(PKWHY[p.w]||'Pendiente')]);});if(r.length===1)r.push(['Sin rastreos importados este día','','','','','','','']);return sheet(r,[26,26,10,22,14,10,20,36]);}
+
 /* ---- instalación (PWA) ---- */
 let deferredInstall=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(tab==='datos')render(1);});
@@ -736,6 +807,7 @@ nearmb:async()=>{const w=S.mb.filter(m=>m.loc);if(!w.length){toast('Ningún buz�
 closeday:()=>closeDayModal(),
 dayreopen:b=>{const d=b.dataset.d;ask('¿Reabrir el '+fmt(d)+' para hacer correcciones?','Reabrir',()=>{if(S.days[d])delete S.days[d].closed;save();render(1);toast('Día reabierto 🔓');});},
 tog:b=>{const k=b.dataset.k;S.set[k]=S.set[k]?0:1;save();if(k==='geo'){if(S.set.geo){geoStart();toast('📡 Aviso activo: te aviso al llegar a cada sección con ubicación');}else{geoStop();geoPend=null;}}render(1);if(k==='tts'&&S.set.tts)say('Lectura en voz alta activada');},
+pickmf:()=>{$('#fmf').value='';$('#fmf').click();},mfundo:()=>mfUndo(curDay),pktype:b=>pkToggle(b.dataset.t),pkassign:b=>pkAssignModal(b.dataset.t),addok:()=>{ask('¿Quitar la marca de «agregado» a '+S.mb.filter(m=>m.add).length+' buzón(es)? Los buzones se quedan en tu lista.','Sí, ya los revisé',()=>{S.mb.forEach(m=>{m.add=null;});save();render(1);});},
 geor:()=>{const R=[100,150,250,400],i=R.indexOf(S.set.geoR||150);S.set.geoR=R[(i+1)%R.length];geoIn=null;save();render(1);},geoopen:()=>{const id=geoPend;geoPend=null;if(id&&SEC[id]){tab='panel';openSec=id;showAll=false;render();}else renderBar();},geox:()=>{geoPend=null;renderBar();},
 msg:b=>msgModal(b.dataset.id),msgtpl:()=>msgTplModal(),tplct:()=>tplCt(),pickct:()=>{$('#fct').value='';$('#fct').click();},ctundo:()=>ctUndo(),
 bakzz:()=>{S.set.bakSnooze=Date.now()+864e5;save();renderBar();toast('Te lo recuerdo mañana');},
@@ -749,6 +821,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.register('sw.js').catch(()=>{});
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had)ask('Hay una versión nueva de la app. ¿Actualizar ahora? Tus datos no se pierden.','Actualizar',()=>location.reload());});
 }
+$('#fmf').addEventListener('change',e=>{const f=e.target.files[0];if(f)doImportMf(f);});
 $('#fct').addEventListener('change',e=>{const f=e.target.files[0];if(f)doImportCt(f);});
 init();
 
